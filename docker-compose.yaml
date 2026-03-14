@@ -1,0 +1,98 @@
+services:
+  # Инфраструктура
+  rabbitmq:
+    image: rabbitmq:4.2.4-management-alpine
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+  postgres_orders:
+    image: postgres:latest
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: orders_db
+    # ports:
+    #   - "5432:5432"
+
+  postgres_warehouse:
+    image: postgres:latest
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: warehouse_db
+    # ports:
+    #   - "5433:5432"
+
+  postgres_payment:
+    image: postgres:latest
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: payment_db
+    # ports:
+    #   - "5434:5432"
+
+  # Сервисы приложения
+  order-service:
+    container_name: order-service
+    hostname: order-service
+    build:
+      context: ./saga-pattern
+      args:
+        SERVICE_NAME: order-service
+    ports:
+      - "8080:8080"
+    environment:
+      DB_CONN_STR: "postgres://user:password@postgres_orders:5432/orders_db?sslmode=disable"
+      RABBIT_URL: "amqp://guest:guest@rabbitmq:5672/"
+    depends_on:
+      - postgres_orders
+      - rabbitmq
+    restart: on-failure
+
+  warehouse-service:
+    container_name: warehouse-service
+    hostname: warehouse-service
+    build:
+      context: ./saga-pattern
+      args:
+        SERVICE_NAME: warehouse-service
+    ports:
+      - "8081:8081"
+    environment:
+      DB_CONN_STR: "postgres://user:password@postgres_warehouse:5432/warehouse_db?sslmode=disable"
+      RABBIT_URL: "amqp://guest:guest@rabbitmq:5672/"
+    depends_on:
+      - postgres_warehouse
+      - rabbitmq
+    restart: on-failure
+
+  payment-service:
+    container_name: payment-service
+    hostname: payment-service
+    build:
+      context: ./saga-pattern
+      args:
+        SERVICE_NAME: payment-service
+    ports:
+      - "8082:8082"
+    environment:
+      DB_CONN_STR: "postgres://user:password@postgres_payment:5432/payment_db?sslmode=disable"
+      RABBIT_URL: "amqp://guest:guest@rabbitmq:5672/"
+    depends_on:
+      - postgres_payment
+      - rabbitmq
+    restart: on-failure
+
+  tester:
+    build:
+      context: ./saga-tester
+    environment:
+      ORDER_URL: "http://order-service:8080"
+      WAREHOUSE_URL: "http://warehouse-service:8081"
+    restart: on-failure
+    depends_on:
+      - order-service
+      - warehouse-service
